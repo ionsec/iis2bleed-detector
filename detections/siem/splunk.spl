@@ -1,0 +1,41 @@
+-- IONSEC: CVE-2026-145705 (iis2bleed) hunt queries for Splunk.
+-- Field names match the Splunk Add-on for Microsoft IIS (sourcetype=iis):
+-- cs_uri_stem, cs_method, sc_status, sc_win32_status, c_ip, time_taken.
+-- Adjust index/sourcetype to your IIS pipeline.
+
+-- 1. Staging: 8.3 short-name 404s. A run of zeros in sc_win32_status means
+--    the short names exist - WEB~1.CON-class staging of real files.
+index=iis sourcetype=iis cs_method=GET sc_status=404 cs_uri_stem="*~*"
+| stats count, min(_time) as first_seen, max(_time) as last_seen
+        by c_ip, cs_uri_stem, sc_win32_status, sc_substatus
+| sort - sc_win32_status, - count
+
+-- 2. Correlated pattern: short-name 404s followed by 206 replies from the
+--    same client within 30 minutes. The 206s after the 404s are what set the
+--    attack apart from ordinary 8.3 enumeration noise.
+index=iis sourcetype=iis
+    ((cs_method=GET sc_status=404 cs_uri_stem="*~*")
+      OR (cs_method=GET sc_status=206))
+| streamstats count(eval(sc_status=404)) as staged
+             count(eval(sc_status=206)) as range206
+             range(_time) as span
+             window=200 global=f
+             by c_ip
+| where staged > 0 AND range206 > 0 AND span <= 1800
+| stats values(cs_uri_stem) as uris, values(sc_status) as codes,
+        max(staged) as staged, max(range206) as range206, min(_time) as first_seen
+        by c_ip
+| sort - staged, - range206
+
+-- 3. Crash path: http.sys bugcheck events (failed attempts can reboot).
+index=wineventlog EventCode=1001
+    ("0x000000000000003b" OR "0x000000000000012e")
+| stats values(ComputerName) as hosts, values(_time) as times
+| eval note="bugcheck 0x3B = small-part crash path; 0x12E = kernel fragment cache (non-IIS http.sys apps)"
+
+-- 4. Fallback triage (the RCE end state): processes spawned by w3wp.exe.
+index=wineventlog EventCode=4688
+| search New_Process_Name="*"
+| search ParentProcessName="*w3wp.exe*"
+| stats count by host, New_Process_Name
+| where NOT New_Process_Name IN ("*svchost*", "*w3wp*", "*conhost*")

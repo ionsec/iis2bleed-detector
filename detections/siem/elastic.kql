@@ -1,0 +1,9 @@
+-- IONSEC: CVE-2026-145705 (iis2bleed) hunt queries for Elastic.
+-- Assumes IIS logs ingested via the IIS integration (dataset iis.access),
+-- mapped to ECS: http.response.status_code, url.path, http.method,
+-- client.ip, http.response.status_code, http.request.headers.
+-- Adjust dataset/index if your pipeline renames the fields.
+
+--- KQL
+http.response.status_code:404 and http.method:GET and url.path:*~*
+http.response.status_code:206 and url.path:*

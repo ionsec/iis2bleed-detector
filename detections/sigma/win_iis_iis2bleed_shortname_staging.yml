@@ -1,0 +1,51 @@
+title: IIS2Bleed 8.3 Short Name Config Staging
+id: 1a2f3c4e-2026-1457-0512-000000000001
+related:
+    - id: 1a2f3c4e-2026-1457-0512-000000000002
+      type: derived
+status: experimental
+description: >
+    CVE-2026-145705 (iis2bleed) staging stage: a client requests a file through
+    its 8.3 short name (tilde in the path) so IIS caches the file before
+    refusing the request. Request filtering blocks web.config by name and
+    .config by extension, but NOT the 8.3 alias — so a 404 on WEB~1.CON marks
+    the first step of the web.config leak chain. Ordinary 8.3 enumeration
+    scanners also produce these 404s; correlate with range replies
+    (1a2f3c4e-...-000000000002). Win32 status 0 means the short name exists.
+    Source: iis2bleed.com, "How to spot an attempt".
+references:
+    - https://iis2bleed.com/
+    - https://equixly.com/blog/2026/12/08/iis2bleed-cve-2026-145705-how-an-http-sys-crash-became-rce-on-iis/
+author: IONSEC
+date: 2026/12/09
+logsource:
+    category: webserver
+    product: iis
+detection:
+    selection:
+        cs-method: 'GET'
+        cs-uri-stem|contains: '~'
+        sc-status:
+            - 404
+            - 405
+    filter_mitigated:
+        sc-substatus:
+            - 5
+    short_name_exists:
+        sc-win32-status: 0
+    condition: selection and not 1 of filter_*
+fields:
+    - c-ip
+    - cs-uri-stem
+    - sc-status
+    - sc-substatus
+    - sc-win32-status
+falsepositives:
+    - 8.3 short-name enumeration scanners ("smash", dirsearch --short)
+    - legitimate tilde URLs (rare; the ~ deny rule may exempt them via alwaysAllowedUrls)
+level: high
+tags:
+    - attack.collection
+    - attack.t1580
+    - attack.t1213
+    - cve.2026.145705

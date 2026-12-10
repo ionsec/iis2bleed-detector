@@ -1,0 +1,6 @@
+dist/
+*.dSYM
+*.test
+.DS_Store
+/iis2bleed-detector
+/iis2bleed-detector.exe

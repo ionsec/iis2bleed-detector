@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Pre-push hook: run the leak guard before anything leaves the workstation.
+# Install: git config core.hooksPath .githooks
+git rev-parse --verify HEAD >/dev/null 2>&1 || exit 0
+exec "$(git rev-parse --show-toplevel)/scripts/leak-guard.sh" @ pushing

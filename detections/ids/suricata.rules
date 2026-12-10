@@ -1,0 +1,46 @@
+# IONSEC detection rules for CVE-2026-145705 (iis2bleed).
+#
+# The bug needs HTTP/2 or HTTP/3 range processing on http.sys, and multiplies
+# its damage when the attacker can also speak to the file cache. The request
+# fingerprint below catches the malformed two-range header in both shapes:
+#
+#     Range: bytes=<filesize>-,<N>-      (first range starts exactly at EOF)
+#
+# A range list whose first entry starts at the exact end of the file is not a
+# normal client form; browsers and download managers never send it, and the
+# researchers noted HTTP/1.1 ignores... no: HTTP/1.1 handles it correctly, so
+# this header over HTTP/1.1 is a probe of the same bug shape.
+#
+# Response-side, a TLS-terminating proxy should additionally flag multipart
+# 206 replies whose extra part prints "Content-Range: bytes N-(N-2)/size"
+# (end below start). Numeric comparison between start and end is out of
+# regex reach, so log those headers and review them — the request rule below
+# is the deterministic match.
+#
+# Sources: iis2bleed.com ("the first range starts at the end of the file",
+# "Range: bytes=<size>-,<N>-"), Equixly 2026-12-08 write-up.
+
+# Request-side fingerprint: EOF-start range followed by an open-ended range.
+alert http any any -> any any (msg:"IONSEC DETECT CVE-2026-145705 iis2bleed malformed two-range request header"; \
+  flow:established,to_server; \
+  http.request_header; content:"Range|3a 20|bytes="; nocase; \
+  pcre:"/Range\x3a\s*bytes=\d+-,\d+-\s*(\r|\n|$)/R"; \
+  flowint:ionsec_i2b_seen,notset; \
+  classtype:web-application-attack; sid:1006701; rev:1; metadata:cve 2026-145705, created_by IONSEC, created 2026-12-09;)
+
+# HTTP/1.1 explicit rule for edge proxies that rewrite h2 to h1 and still
+# forward the Range header verbatim to the origin.
+alert http any any -> any any (msg:"IONSEC DETECT CVE-2026-145705 iis2bleed two-range header over HTTP/1.1 (proxy-rewritten)"; \
+  flow:established,to_server; \
+  http.request_header; content:"Range|3a|"; nocase; \
+  pcre:"/(?i)Range\x3a bytes=\d+-,\d+-\x0d?\x0a$/R"; \
+  classtype:web-application-attack; sid:1006702; rev:1; metadata:cve 2026-145705, created_by IONSEC, created 2026-12-09;)
+
+# Response-side: the reply header carries an end-below-start Content-Range.
+# Regex cannot compare the numbers, so this is a high-signal review queue when
+# paired with sid 1006701 on the same flow.
+alert http any any -> any any (msg:"IONSEC REVIEW CVE-2026-145705 multipart 206 reply (check Content-Range ordering)"; \
+  flow:established,to_client; \
+  http.stat_code; content:"206"; \
+  http.header; content:"multipart/byteranges"; nocase; content:"Content-Range|3a |"; nocase; distance:0; within:120; \
+  classtype:bad-unknown; sid:1006703; rev:2; metadata:cve 2026-145705, created_by IONSEC, created 2026-12-09;)

@@ -1,0 +1,38 @@
+// IONSEC: CVE-2026-145705 (iis2bleed) hunt queries for Microsoft Sentinel.
+// Table names assume the IIS log connector (W3CIISLog) / Windows events via
+// the AMA connector (SecurityEvent for 4688).
+
+// 1. Staging: 8.3 short-name 404s. Win32 status 0 = the short name exists
+//    (this is what turns a scanner noise into a signal).
+W3CIISLog
+| where scMethod =~ "GET"
+    and csUriStem contains "~"
+    and scStatus == 404
+| summarize Requests=count(), ExistingShortNames=countif(scWin32Status == 0),
+            FirstSeen=min(TimeGenerated)
+    by cIP, csUriStem, scWin32Status, scSubstatus
+| order by ExistingShortNames desc, Requests desc
+
+// 2. Correlated pattern: staging 404s followed by 206s from the same client.
+let staging = W3CIISLog
+    | where scMethod =~ "GET" and scStatus == 404 and csUriStem contains "~"
+    | project cIP, StageTime = TimeGenerated, csUriStem;
+let ranges = W3CIISLog
+    | where scMethod =~ "GET" and scStatus == 206
+    | project cIP, RangeTime = TimeGenerated, csUriStem;
+staging
+| join kind=inner ranges on cIP
+| where RangeTime >= StageTime and RangeTime <= StageTime + 30m
+| summarize Attempts=count(), Files=make_set(csUriStem),
+            FirstStage=min(StageTime), LastRange=max(RangeTime) by cIP
+
+// 3. Crash path: bugcheck events in the System log.
+Event
+| where EventID == 1001 and Source == "BugCheck"
+    and EventData contains "0x000000000000003b" or EventData contains "0x000000000000012e"
+| summarize by Computer, TimeGenerated, EventData
+
+// 4. RCE triage: processes spawned by the IIS worker.
+SecurityEvent
+| where EventID == 4688 and ParentProcessName has "w3wp.exe"
+| summarize Spawns=count(), make_set(Process) by Computer, bin(TimeGenerated, 5m)

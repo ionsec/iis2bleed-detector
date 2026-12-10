@@ -1,0 +1,27 @@
+// IONSEC: CVE-2026-145705 (iis2bleed) hunt queries for Microsoft 365
+// Advanced Hunting (Microsoft Defender for Endpoint). IIS W3C logs are not
+// native here; these queries cover the endpoints: crash events, process
+// spawns from the worker, and the web shells the machineKey route ends with.
+
+// 1. W3wp.exe spawning a child process (the RCE end state of the
+//    leaked-machineKey chain; also a generic deserialization signal).
+DeviceProcessEvents
+| where InitiatingProcessFileName =~ "w3wp.exe"
+    and FileName !in~ ("conhost.exe", "cmd.exe", "csc.exe")
+| summarize Count=count(), Commands=make_set(ProcessCommandLine)
+    by DeviceName, FileName, bin(Timestamp, 10m)
+| where Count >= 3
+
+// 2. Web-shell class drops and changes in the web root
+//    (iis2bleed RCE writes nothing itself, but post-exploitation does).
+DeviceFileEvents
+| where FolderPath startswith @"C:\inetpub" and FolderPath endswith @"wwwroot"
+    and FileName endswith ".asp" or FileName endswith ".aspx" or FileName endswith ".ashx" or FileName endswith ".config"
+| summarize Events=count(), make_set(ActionType) by DeviceName, FileName, FolderPath, bin(Timestamp, 5m)
+
+// 3. Bugcheck reboots (crash-path attempts surface as 1001 events in the
+//    System channel, mirrored by WindowsEvent where the connector carries it).
+WindowsEvent
+| where EventId == 1001 and ProviderName == "Microsoft-Windows-WER-SystemErrorReporting"
+    and (EventData contains "0x000000000000003b" or EventData contains "0x000000000000012e")
+| summarize by DeviceName, TimeGenerated

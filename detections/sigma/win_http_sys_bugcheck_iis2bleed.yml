@@ -1,0 +1,38 @@
+title: Windows Bugcheck 0x3B or 0x12E After IIS Range Traffic
+id: 1a2f3c4e-2026-1457-0512-000000000003
+status: experimental
+description: >
+    CVE-2026-145705 (iis2bleed) crash paths. A response part of 2 KB or less
+    that reaches uncommitted memory bugchecks the host with 0x3B (SYSTEM_SERVICE_EXCEPTION
+    in http.sys paths); http.sys applications serving from the kernel fragment
+    cache stop with 0x12E (INVALID_MDL_RANGE). Either can be triggered by one
+    unauthenticated request, and repeated 0x3B reboot events can be failed or
+    probing attempts against a small file. Source: iis2bleed.com technical
+    details and the Equixly write-up.
+references:
+    - https://iis2bleed.com/
+    - https://equixly.com/blog/2026/12/08/iis2bleed-cve-2026-145705-how-an-http-sys-crash-became-rce-on-iis/
+author: IONSEC
+date: 2026/12/09
+logsource:
+    product: windows
+    service: system
+detection:
+    selection_provider:
+        Provider.Name: 'Microsoft-Windows-WER-SystemErrorReporting'
+        EventID: 1001
+    selection_bugcheck:
+        EventDescription|contains:
+            - '0x000000000000003b'
+            - '0x000000000000012e'
+    condition: selection_provider and selection_bugcheck
+fields:
+    - EventDescription
+    - ComputerName
+falsepositives:
+    - Unrelated driver crashes with the same bugcheck codes; corroborate with IIS range traffic at the same time
+level: high
+tags:
+    - attack.impact
+    - attack.t1498
+    - cve.2026.145705

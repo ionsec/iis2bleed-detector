@@ -1,0 +1,29 @@
+title: IIS2Bleed Short Name Staging Followed By Range Replies
+id: 1a2f3c4e-2026-1457-0512-000000000002
+status: experimental
+correlation:
+    type: temporal
+    rules:
+        - 1a2f3c4e-2026-1457-0512-000000000001
+    group-by:
+        - c-ip
+    timespan: 5m
+    generate: true
+description: >
+    CVE-2026-145705 (iis2bleed) full request pattern: 8.3 short-name 404s
+    (staging) followed by 206 partial replies for a static file from the same
+    client within minutes. The researchers name this pairing the IIS log
+    signature of the attack; the 404s alone match ordinary scanners, the
+    followed-by-206s are the differentiator. Over HTTP/2 the same client then
+    receives an extra response part that reads past the end of the cached
+    file. Source: iis2bleed.com, "How to spot an attempt".
+references:
+    - https://iis2bleed.com/
+    - https://tldrcve.com/iis2bleed/
+author: IONSEC
+date: 2026/12/09
+level: critical
+tags:
+    - attack.collection
+    - attack.t1213
+    - cve.2026.145705
