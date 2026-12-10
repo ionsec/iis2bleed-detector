@@ -44,7 +44,7 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
       - name: Secret scan, full history
-        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose .'
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --config "$GITHUB_WORKSPACE/.gitleaks.toml" .'
 
   go:
     name: build, test, known vulnerabilities
@@ -64,7 +64,20 @@ jobs:
       - name: Standard library only (no dependencies to drift)
         run: |
           set -euo pipefail
-          go list -deps . ./internal/... | grep -v '^internal/' | grep -E '^(github.com|golang.org|gopkg.in|google.golang.org)' && exit 1 || true
+          # fail on anything that is not this module or the standard library.
+          # go list -deps marks vendored std packages with a vendor/ prefix in
+          # Go 1.27 (vendor/golang.org/x/...); a bare golang.org/x/... here
+          # would be a real external dependency.
+          if go list -deps . ./internal/... \
+            | grep -vE '^github\.com/ionsec/iis2bleed-detector(/|$)' \
+            | grep -E '^(github\.com|golang\.org|gopkg\.in|google\.golang\.org)' \
+            | grep -vE '^vendor/' \
+            | grep -q .; then
+            echo "unexpected external dependency:"
+            go list -deps . ./internal/... | grep -E '^(github\.com|golang\.org|gopkg\.in|google\.golang\.org)'
+            exit 1
+          fi
+          echo "dependencies: none outside the standard library"
       - name: Build all release targets
         run: |
           set -euo pipefail

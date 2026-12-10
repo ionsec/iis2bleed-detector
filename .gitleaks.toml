@@ -3,3 +3,11 @@ title = "iis2bleed-detector"
 [extend]
 useDefault = true
 
+[allowlist]
+description = "Test fixtures carry deliberately fake key material (DNN-style machineKey/deserialization samples, never real secrets)"
+paths = [
+  '''internal/host/host_test\.go''',
+  '''^testdata/''',
+]
+
+
