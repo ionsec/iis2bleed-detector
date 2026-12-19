@@ -199,3 +199,6 @@ canonical map.
    Disclosure Vulnerability, updates of 8 December 2026.
 4. The release post: *IIS2Bleed: a stale range count in http.sys, and the
    machineKey behind it* — <https://ionsec.io/resources/iis2bleed-http-sys-range-over-read-cve-2026-145705/>
+5. Independent write-up, a Linux model of the stale range slot, and
+   Sigma/Suricata rules: *CVE-2026-145705 leaks the IIS machineKey via one
+   stale range slot* — <https://ahmedmemon.io/posts/iis2bleed-cve-2026-145705/>
